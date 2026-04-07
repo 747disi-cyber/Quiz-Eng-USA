@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>USA Quiz - Liquid Glass</title>
+    <style>
+        :root {
+            --glass: rgba(255, 255, 255, 0.1);
+            --glass-border: rgba(255, 255, 255, 0.2);
+            --accent: #00f2fe;
+            --text: #ffffff;
+            --error: rgba(255, 71, 87, 0.9);
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; font-family: 'Segoe UI', sans-serif; }
+
+        body {
+            height: 100vh; display: flex; justify-content: center; align-items: center;
+            background: radial-gradient(circle at center, #1e3c72, #111);
+            overflow: hidden; color: var(--text);
+        }
+
+        #start-screen {
+            position: fixed; inset: 0; background: rgba(0,0,0,0.6);
+            backdrop-filter: blur(20px); z-index: 1000; display: flex; justify-content: center; align-items: center;
+        }
+
+        .card {
+            background: var(--glass); border: 1px solid var(--glass-border);
+            padding: 50px; border-radius: 40px; text-align: center;
+        }
+
+        .main-container {
+            display: none; width: 950px; height: 650px; background: var(--glass);
+            backdrop-filter: blur(25px); border: 1px solid var(--glass-border);
+            border-radius: 40px; box-shadow: 0 40px 100px rgba(0,0,0,0.5); position: relative;
+        }
+
+        .sidebar {
+            width: 80px; border-right: 1px solid var(--glass-border);
+            display: flex; flex-direction: column; align-items: center; padding: 30px 0; gap: 10px;
+        }
+
+        .step {
+            width: 40px; height: 40px; border-radius: 12px; border: 1px solid var(--glass-border);
+            display: flex; justify-content: center; align-items: center; cursor: pointer; transition: 0.3s;
+        }
+        .step.active { background: var(--accent); color: #000; box-shadow: 0 0 15px var(--accent); }
+
+        .content { flex: 1; padding: 50px; display: flex; flex-direction: column; position: relative; }
+
+        #canvas-lines {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            pointer-events: none; z-index: 1;
+        }
+
+        .question-page { display: none; height: 100%; flex-direction: column; animation: fadeIn 0.4s ease; position: relative; z-index: 10; }
+        .question-page.active { display: flex; }
+
+        h2 { margin-bottom: 30px; font-size: 24px; font-weight: 300; }
+
+        .answer-zone { display: flex; flex-direction: column; gap: 15px; }
+
+        .option-btn, .match-item {
+            background: var(--glass); border: 1px solid var(--glass-border);
+            padding: 15px 25px; border-radius: 15px; cursor: pointer;
+            transition: 0.2s; color: #fff; text-align: left; font-size: 17px;
+        }
+        .option-btn:hover, .match-item:hover { background: rgba(255,255,255,0.2); }
+        .option-btn.selected { background: var(--accent); color: #000 !important; font-weight: bold; border-color: var(--accent); }
+
+        input[type="text"] {
+            background: rgba(255, 255, 255, 0.1); border: 1px solid var(--glass-border);
+            padding: 20px; border-radius: 15px; color: #ffffff !important; font-size: 18px; outline: none;
+        }
+
+        .matching-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 150px; padding: 20px 0; }
+        .col { display: flex; flex-direction: column; gap: 20px; }
+        .match-item { text-align: center; }
+
+        .nav-buttons { margin-top: auto; display: flex; justify-content: space-between; z-index: 100; }
+        .btn { padding: 12px 35px; border-radius: 12px; border: none; cursor: pointer; font-weight: 700; transition: 0.3s; }
+        .btn-next { background: var(--accent); color: #000; }
+        .btn-prev { background: rgba(255,255,255,0.1); color: #fff; border: 1px solid var(--glass-border); }
+
+        .results-container {
+            position: absolute; inset: 0; display: flex; flex-direction: column;
+            justify-content: center; align-items: center; text-align: center;
+        }
+        .score-val { font-size: 100px; font-weight: 800; color: var(--accent); }
+
+        #toast-wrap { position: absolute; top: 20px; right: 20px; z-index: 9999; }
+        .toast { background: var(--error); padding: 15px 25px; border-radius: 12px; animation: slideIn 0.3s; }
+
+        @keyframes fadeIn { from { opacity: 0; transform: scale(0.98); } to { opacity: 1; transform: scale(1); } }
+        @keyframes slideIn { from { transform: translateX(100%); } to { transform: translateX(0); } }
+    </style>
+</head>
+<body>
+
+    <div id="start-screen">
+        <div class="card">
+            <h1 style="font-size: 40px; margin-bottom: 20px;">USA Quiz</h1>
+            <p style="margin-bottom: 30px; opacity: 0.7;">Interactive Presentation</p>
+            <button class="btn btn-next" onclick="startQuiz()">Start Quiz</button>
+        </div>
+    </div>
+
+    <div id="toast-wrap"></div>
+
+    <div class="main-container" id="quiz-ui">
+        <div class="sidebar" id="sidebar"></div>
+        <div class="content">
+            <svg id="canvas-lines"></svg>
+            <div id="quiz-flow" style="height: 100%;"></div>
+            <div class="nav-buttons">
+                <button class="btn btn-prev" id="prev-btn" onclick="handlePrev()">Back</button>
+                <button class="btn btn-next" id="main-next-btn" onclick="handleNext()">Next Task</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const colors = ['#ff4757', '#2ed573', '#eccc68', '#ffa502', '#70a1ff', '#ff6b81'];
+        const questions = [
+            { id: 1, type: 'radio', q: "How many states are there in USA?", options: ["45", "50", "51"], correct: "50" },
+            { id: 2, type: 'match', q: "Connect directions with bodies of water (Match Left & Right):", 
+              left: [{id: 'L1', t: 'West'}, {id: 'L2', t: 'East'}, {id: 'L3', t: 'South'}], 
+              right: [{id: 'R1', t: 'Gulf of Mexico'}, {id: 'R2', t: 'Atlantic Ocean'}, {id: 'R3', t: 'Pacific Ocean'}],
+              correct: { 'L1': 'R3', 'L2': 'R2', 'L3': 'R1' } 
+            },
+            { id: 3, type: 'input', q: "What is the longest river in the USA?", correct: "Mississippi", strict: true },
+            { id: 4, type: 'radio', q: "How many people live in the USA?", options: ["More than 300 million people", "More than 250 million people", "More than 350 million people"], correct: "More than 300 million people" },
+            { id: 5, type: 'input', q: "Who are the people in the USA?", correct: "A mixture of different nationalities", strict: false },
+            { id: 6, type: 'radio', q: "What does every schoolchild learn about the US?", options: ["The USA is the largest country", "The USA has the biggest quantity of people", "The USA is a big melting pot of countries"], correct: "The USA is a big melting pot of countries" },
+            { id: 7, type: 'radio', q: "Can you find people from all over the world in one US city?", options: ["Yes", "No"], correct: "Yes" },
+            { id: 8, type: 'checkbox', q: "Select 3 iconic natural landmarks of the USA:", options: ["The Hollywood Road", "The Statue of Liberty", "The Grand Canyon", "The White House", "Yosemite Valley", "Yellowstone"], correct: ["The Grand Canyon", "Yosemite Valley", "Yellowstone"] },
+            { id: 9, type: 'radio', q: "Why do people need to take water to Grand Canyon in winter?", options: ["Just for fun", "Bears want to drink", "There is very hot"], correct: "There is very hot" },
+            { id: 10, type: 'radio', q: "Are you sure that everything correct?", options: ["Yes", "Yes"], correct: "any" }
+        ];
+
+        let currentStep = 0;
+        let answers = {};
+        let selectedLeft = null;
+        let pairColors = {}; // Храним цвета для пар
+
+        function startQuiz() {
+            document.getElementById('start-screen').style.display = 'none';
+            document.getElementById('quiz-ui').style.display = 'flex';
+            init();
+        }
+
+        function init() {
+            const sidebar = document.getElementById('sidebar');
+            const flow = document.getElementById('quiz-flow');
+            sidebar.innerHTML = ''; flow.innerHTML = '';
+            
+            questions.forEach((q, i) => {
+                const step = document.createElement('div');
+                step.className = `step ${i === 0 ? 'active' : ''}`;
+                step.innerText = i + 1;
+                step.onclick = () => goToStep(i);
+                sidebar.appendChild(step);
+
+                const page = document.createElement('div');
+                page.className = `question-page ${i === 0 ? 'active' : ''}`;
+                page.id = `page-${i}`;
+                page.innerHTML = `<h2>${q.q}</h2><div class="answer-zone" id="zone-${i}"></div>`;
+                flow.appendChild(page);
+                renderQuestion(q, i);
+            });
+            updateNav();
+            window.addEventListener('resize', drawLines);
+        }
+
+        function renderQuestion(q, idx) {
+            const container = document.getElementById(`zone-${idx}`);
+            if (q.type === 'radio' || q.type === 'checkbox') {
+                q.options.forEach(opt => {
+                    const btn = document.createElement('button');
+                    btn.className = 'option-btn'; btn.innerText = opt;
+                    btn.onclick = () => {
+                        if(q.type === 'radio') {
+                            answers[idx] = opt;
+                            Array.from(container.children).forEach(b => b.classList.remove('selected'));
+                            btn.classList.add('selected');
+                        } else {
+                            if (!answers[idx]) answers[idx] = [];
+                            if (answers[idx].includes(opt)) {
+                                answers[idx] = answers[idx].filter(x => x !== opt);
+                                btn.classList.remove('selected');
+                            } else {
+                                answers[idx].push(opt);
+                                btn.classList.add('selected');
+                            }
+                        }
+                    };
+                    container.appendChild(btn);
+                });
+            } else if (q.type === 'input') {
+                const input = document.createElement('input');
+                input.type = 'text'; input.placeholder = 'Answer here...';
+                input.oninput = (e) => answers[idx] = e.target.value;
+                container.appendChild(input);
+            } else if (q.type === 'match') {
+                const grid = document.createElement('div'); grid.className = 'matching-grid';
+                const lCol = document.createElement('div'); lCol.className = 'col';
+                const rCol = document.createElement('div'); rCol.className = 'col';
+
+                q.left.forEach(l => {
+                    const d = document.createElement('div'); d.className = 'match-item'; 
+                    d.innerText = l.t; d.id = l.id;
+                    d.onclick = () => {
+                        selectedLeft = l.id;
+                        Array.from(lCol.children).forEach(c => c.classList.remove('selected'));
+                        d.classList.add('selected');
+                    };
+                    lCol.appendChild(d);
+                });
+                q.right.forEach(r => {
+                    const d = document.createElement('div'); d.className = 'match-item'; 
+                    d.innerText = r.t; d.id = r.id;
+                    d.onclick = () => {
+                        if (selectedLeft) {
+                            if (!answers[idx]) answers[idx] = {};
+                            
+                            // Выбираем цвет для пары
+                            if (!pairColors[selectedLeft]) {
+                                pairColors[selectedLeft] = colors[Object.keys(answers[idx]).length % colors.length];
+                            }
+                            
+                            answers[idx][selectedLeft] = r.id;
+                            selectedLeft = null;
+                            Array.from(lCol.children).forEach(c => c.classList.remove('selected'));
+                            updateMatchStyles(idx);
+                            drawLines();
+                        }
+                    };
+                    rCol.appendChild(d);
+                });
+                grid.append(lCol, rCol); container.appendChild(grid);
+            }
+        }
+
+        function updateMatchStyles(idx) {
+            const page = document.getElementById(`page-${idx}`);
+            if (!page || !answers[idx]) return;
+            page.querySelectorAll('.match-item').forEach(el => {
+                el.style.borderColor = ''; el.style.boxShadow = ''; el.style.background = ''; el.style.color = '#fff';
+            });
+            for (let [lId, rId] of Object.entries(answers[idx])) {
+                const color = pairColors[lId];
+                [lId, rId].forEach(id => {
+                    const el = document.getElementById(id);
+                    if (el) {
+                        el.style.borderColor = color;
+                        el.style.boxShadow = `0 0 10px ${color}`;
+                        el.style.background = 'rgba(255,255,255,0.05)';
+                        el.style.color = color;
+                    }
+                });
+            }
+        }
+
+        function drawLines() {
+            const svg = document.getElementById('canvas-lines');
+            svg.innerHTML = '';
+            if (currentStep !== 1 || !answers[1]) return;
+            const rectArea = svg.getBoundingClientRect();
+            for (const [lId, rId] of Object.entries(answers[1])) {
+                const lEl = document.getElementById(lId);
+                const rEl = document.getElementById(rId);
+                const color = pairColors[lId];
+                if (lEl && rEl) {
+                    const bL = lEl.getBoundingClientRect();
+                    const bR = rEl.getBoundingClientRect();
+                    const line = document.createElementNS('http://w3.org', 'line');
+                    line.setAttribute('x1', bL.right - rectArea.left);
+                    line.setAttribute('y1', bL.top + bL.height/2 - rectArea.top);
+                    line.setAttribute('x2', bR.left - rectArea.left);
+                    line.setAttribute('y2', bR.top + bR.height/2 - rectArea.top);
+                    line.setAttribute('stroke', color);
+                    line.setAttribute('stroke-width', '3');
+                    line.setAttribute('style', `filter: drop-shadow(0 0 5px ${color}); opacity: 0.8;`);
+                    svg.appendChild(line);
+                }
+            }
+        }
+
+        function goToStep(step) {
+            document.querySelectorAll('.question-page').forEach(p => p.classList.remove('active'));
+            document.querySelectorAll('.step').forEach(s => s.classList.remove('active'));
+            currentStep = step;
+            document.getElementById(`page-${step}`).classList.add('active');
+            document.querySelectorAll('.step')[step].classList.add('active');
+            if (currentStep === 1) {
+                updateMatchStyles(1);
+                setTimeout(drawLines, 50);
+            } else {
+                document.getElementById('canvas-lines').innerHTML = '';
+            }
+            updateNav();
+        }
+
+        function handleNext() {
+            if (currentStep < 9) goToStep(currentStep + 1);
+            else if(confirm("Finish quiz and show results?")) showResults();
+        }
+
+        function handlePrev() {
+            if (currentStep === 0) {
+                const wrap = document.getElementById('toast-wrap');
+                if (wrap.children.length === 0) {
+                    const t = document.createElement('div'); t.className='toast'; t.innerText='Error: No previous tasks!';
+                    wrap.appendChild(t);
+                    setTimeout(() => { t.style.opacity='0'; setTimeout(()=>t.remove(), 500); }, 2000);
+                }
+            } else goToStep(currentStep - 1);
+        }
+
+        function updateNav() {
+            document.getElementById('main-next-btn').innerText = currentStep === 9 ? 'Finish' : 'Next Task';
+            document.getElementById('prev-btn').style.opacity = currentStep === 0 ? '0.3' : '1';
+        }
+
+        function showResults() {
+            let score = 0;
+            questions.forEach((q, i) => {
+                const u = answers[i];
+                if (!u && q.id !== 10) return;
+                if (q.id === 10) score += 1;
+                else if (q.type === 'radio' && u === q.correct) score += 1;
+                else if (q.type === 'input') {
+                    if (q.strict) { if(u?.toLowerCase().trim() === q.correct.toLowerCase()) score += 1; }
+                    else if (u && u.length > 5) score += 1;
+                } else if (q.type === 'checkbox') {
+                    let hits = (u || []).filter(v => q.correct.includes(v)).length;
+                    score += (hits / 3);
+                } else if (q.type === 'match') {
+                    let hits = 0;
+                    for (let k in q.correct) { if(u && u[k] === q.correct[k]) hits++; }
+                    score += (hits / 3);
+                }
+            });
+            document.getElementById('canvas-lines').style.display = 'none';
+            document.querySelector('.content').innerHTML = `
+                <div class="results-container">
+                    <h1 style="font-size: 40px; margin-bottom: 10px;">Quiz Result</h1>
+                    <div class="score-val">${score.toFixed(1)}</div>
+                    <p style="font-size: 20px; opacity: 0.6; margin-bottom: 30px;">Total points out of 10.0</p>
+                    <button class="btn btn-next" onclick="location.reload()">Restart Quiz</button>
+                </div>
+            `;
+            document.querySelector('.nav-buttons').style.display = 'none';
+        }
+    </script>
+</body>
+</html>
